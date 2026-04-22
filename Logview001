@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>SB V5.0 BLE MAP</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #111; color: #eee; margin: 0; text-align: center; }
+        #map { height: 250px; width: 100%; border-bottom: 2px solid #444; }
+        .card { background: #222; padding: 10px; margin: 5px; border-radius: 8px; }
+        .btn { padding: 15px; background: #007bff; color: white; border-radius: 8px; width: 90%; font-weight: bold; border: none; margin: 10px 0; }
+        #speed { font-size: 2.5em; color: #00d1ff; font-weight: bold; }
+        .lap-row { display: flex; justify-content: space-between; padding: 5px; border-bottom: 1px solid #333; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="card">
+    <button class="btn" onclick="connectBLE()">1. ATOMと接続 (Bluetooth)</button>
+    <div id="status" style="font-size:0.8em;">Status: DISCONNECTED</div>
+</div>
+
+<div class="card">
+    <div id="speed">0.0</div><div style="font-size:0.8em;">km/h</div>
+    <div id="event-txt" style="color:#ffcc00; font-size:1.2em; height:1.5em;">READY</div>
+</div>
+
+<div class="card">
+    <strong>⏱ ラップ履歴</strong>
+    <div id="lap-list" style="margin-top:10px; text-align:left; max-height:150px; overflow-y:auto;"></div>
+</div>
+
+<div class="card">
+    <button class="btn" style="background:#6f42c1;" onclick="saveToDrive()">2. Googleドライブに保存</button>
+</div>
+
+<script>
+    let bleDevice, characteristic;
+    const serviceUUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const charUUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+    // 地図の初期化
+    let map = L.map('map').setView([34.777, 137.915], 18);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    let track = L.polyline([], {color: 'red', weight: 3}).addTo(map);
+
+    function speak(t) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(t);
+        u.lang = t.match(/[0-9s]/) ? 'en-US' : 'ja-JP';
+        window.speechSynthesis.speak(u);
+    }
+
+    async function connectBLE() {
+        try {
+            bleDevice = await navigator.bluetooth.requestDevice({
+                filters: [{ name: 'SECTOR_BLUE_ATOM' }],
+                optionalServices: [serviceUUID]
+            });
+            const server = await bleDevice.gatt.connect();
+            const service = await server.getPrimaryService(serviceUUID);
+            characteristic = await service.getCharacteristic(charUUID);
+            await characteristic.startNotifications();
+            characteristic.addEventListener('characteristicvaluechanged', (e) => {
+                const val = new TextDecoder().decode(e.target.value);
+                const p = val.split('|'); // SPD|LAT|LON|EVENT|LAP
+                
+                const spd = p[0];
+                const lat = parseFloat(p[1]);
+                const lon = parseFloat(p[2]);
+                const ev = p[3];
+                const lap = p[4];
+
+                document.getElementById('speed').innerText = spd;
+
+                if(lat !== 0) {
+                    const pos = [lat, lon];
+                    track.addLatLng(pos);
+                    map.panTo(pos);
+                }
+
+                if(ev !== "") {
+                    document.getElementById('event-txt').innerText = ev;
+                    if(ev === "PUMP") speak("Pump!");
+                    if(ev === "GOOD") speak("Nice!");
+                    if(ev === "LAP") {
+                        speak("Lap " + lap);
+                        const row = `<div class="lap-row"><span>Lap ${lap}</span><span>${new Date().toLocaleTimeString()}</span></div>`;
+                        document.getElementById('lap-list').innerHTML = row + document.getElementById('lap-list').innerHTML;
+                    }
+                    setTimeout(() => document.getElementById('event-txt').innerText = "READY", 2000);
+                }
+            });
+            document.getElementById('status').innerText = "Status: CONNECTED";
+            speak("Connected");
+        } catch (e) { alert(e); }
+    }
+
+    async function saveToDrive() {
+        // 保存ロジック (以前のGAS連携を使用)
+        alert("保存を開始します...");
+    }
+</script>
+</body>
+</html>
